@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { badgeStyle, colorFor } from "../utils/colors";
 import ProcessingStatusBadge from "./ProcessingStatusBadge";
 import {
@@ -25,12 +26,25 @@ export default function BookmarkCard({
   onEdit,
   onDelete,
   onViewDetails,
+  onTogglePin,
+  onOpenBookmark,
   onRespondTag,
   onRespondFolder,
   index = 0,
 }) {
-  const { title, description, url, folder, tags, createdAt, score, processingStatus, extractedMetadata } =
-    bookmark;
+  const {
+    _id,
+    title,
+    description,
+    url,
+    folder,
+    tags,
+    createdAt,
+    score,
+    isPinned,
+    processingStatus,
+    extractedMetadata,
+  } = bookmark;
 
   const [busyKey, setBusyKey] = useState("");
   const hasScore = typeof score === "number" && Number.isFinite(score);
@@ -47,7 +61,7 @@ export default function BookmarkCard({
     if (!onRespondTag || busyKey) return;
     setBusyKey(`tag:${tagName}`);
     try {
-      await onRespondTag(bookmark._id, { action, tag: tagName });
+      await onRespondTag(_id, { action, tag: tagName });
     } finally {
       setBusyKey("");
     }
@@ -57,7 +71,7 @@ export default function BookmarkCard({
     if (!onRespondFolder || busyKey) return;
     setBusyKey(`folder:${action}`);
     try {
-      await onRespondFolder(bookmark._id, { action });
+      await onRespondFolder(_id, { action });
     } finally {
       setBusyKey("");
     }
@@ -84,17 +98,41 @@ export default function BookmarkCard({
             }}
           />
           <div className="min-w-0">
-            <h3 className="font-semibold tracking-tight truncate text-[15px]">{title}</h3>
+            <Link
+              to={`/bookmarks/${_id}`}
+              className="font-semibold tracking-tight truncate block text-[15px] hover:text-[#0070f3] dark:hover:text-[#52a8ff]"
+            >
+              {title}
+            </Link>
             <p className="text-xs text-black/50 dark:text-white/50 truncate mt-0.5">
               {extractedMetadata?.domain || getHostname(url)}
             </p>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-          <span className="chip whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: colorFor(folder) }} />
-            {folder}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={() => onTogglePin(bookmark)}
+                title={isPinned ? "Unpin bookmark" : "Pin to Dashboard"}
+                aria-label={isPinned ? "Unpin bookmark" : "Pin bookmark"}
+                className={`w-6 h-6 rounded-md flex items-center justify-center border transition-colors ${
+                  isPinned
+                    ? "border-[#f76b15]/40 bg-[#f76b15]/10 text-[#f76b15]"
+                    : "border-transparent text-black/35 dark:text-white/35 hover:text-black dark:hover:text-white"
+                }`}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill={isPinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-4-7 4V5z" />
+                </svg>
+              </button>
+            )}
+            <span className="chip whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: colorFor(folder) }} />
+              {folder}
+            </span>
+          </div>
           {matchPercent !== null && (
             <span
               title={`Cosine similarity score: ${score.toFixed(4)}`}
@@ -124,7 +162,6 @@ export default function BookmarkCard({
         </div>
       )}
 
-      {/* User-confirmed tags */}
       {tags?.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {tags.map((tag, idx) => (
@@ -135,7 +172,6 @@ export default function BookmarkCard({
         </div>
       )}
 
-      {/* Visually distinct AI-suggested tags */}
       {pendingTags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] text-[#8e4ec6] dark:text-[#bf7af0] font-medium mr-0.5">
@@ -155,7 +191,6 @@ export default function BookmarkCard({
                     onClick={() => handleTagAction(item.name, "accept")}
                     title={`Accept tag "${item.name}"`}
                     className="hover:text-[#30a46c] font-bold leading-none px-0.5 disabled:opacity-40"
-                    aria-label={`Accept suggested tag ${item.name}`}
                   >
                     +
                   </button>
@@ -165,7 +200,6 @@ export default function BookmarkCard({
                     onClick={() => handleTagAction(item.name, "reject")}
                     title={`Dismiss tag "${item.name}"`}
                     className="hover:text-[#e5484d] font-bold leading-none px-0.5 disabled:opacity-40"
-                    aria-label={`Reject suggested tag ${item.name}`}
                   >
                     &times;
                   </button>
@@ -176,7 +210,6 @@ export default function BookmarkCard({
         </div>
       )}
 
-      {/* Visually distinct AI folder recommendation */}
       {pendingFolder && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#0070f3]/35 bg-[#0070f3]/[0.04] dark:bg-[#0070f3]/[0.08] px-2.5 py-1.5 text-xs">
           <div className="min-w-0 truncate">
@@ -205,7 +238,6 @@ export default function BookmarkCard({
                 disabled={Boolean(busyKey)}
                 onClick={() => handleFolderAction("reject")}
                 className="px-1.5 py-0.5 rounded text-[#666] dark:text-[#a1a1a1] hover:text-[#e5484d] text-[11px] disabled:opacity-40"
-                aria-label="Reject suggested folder"
               >
                 &times;
               </button>
@@ -216,15 +248,23 @@ export default function BookmarkCard({
 
       <div className="flex items-center justify-between text-xs text-black/40 dark:text-white/40 mt-auto">
         <span>Added {formatDate(createdAt)}</span>
-        {onViewDetails && (
-          <button
-            type="button"
-            onClick={() => onViewDetails(bookmark)}
-            className="text-[#8e4ec6] dark:text-[#bf7af0] hover:underline font-medium"
+        <div className="flex items-center gap-3">
+          {onViewDetails && (
+            <button
+              type="button"
+              onClick={() => onViewDetails(bookmark)}
+              className="text-[#8e4ec6] dark:text-[#bf7af0] hover:underline font-medium"
+            >
+              AI &amp; Similar
+            </button>
+          )}
+          <Link
+            to={`/bookmarks/${_id}`}
+            className="text-[#0070f3] dark:text-[#52a8ff] hover:underline font-medium"
           >
-            AI Insights
-          </button>
-        )}
+            Details
+          </Link>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 pt-4 border-t border-black/10 dark:border-white/10">
@@ -232,16 +272,21 @@ export default function BookmarkCard({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => onOpenBookmark && onOpenBookmark(_id)}
           className="btn-primary btn-sm flex-1 h-9"
         >
           Open
         </a>
-        <button onClick={() => onEdit(bookmark)} className="btn-secondary btn-sm flex-1 h-9">
-          Edit
-        </button>
-        <button onClick={() => onDelete(bookmark._id)} className="btn-danger btn-sm flex-1 h-9">
-          Delete
-        </button>
+        {onEdit && (
+          <button onClick={() => onEdit(bookmark)} className="btn-secondary btn-sm flex-1 h-9">
+            Edit
+          </button>
+        )}
+        {onDelete && (
+          <button onClick={() => onDelete(bookmark)} className="btn-danger btn-sm flex-1 h-9">
+            Delete
+          </button>
+        )}
       </div>
     </article>
   );

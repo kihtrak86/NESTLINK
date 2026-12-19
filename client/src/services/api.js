@@ -7,8 +7,7 @@ const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
-// Attach token from localStorage on every request (in case a page reload
-// happens before AuthContext has re-set the default header)
+// Attach token from localStorage on every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("tabshelf_token");
   if (token && !config.headers.Authorization) {
@@ -17,8 +16,7 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// If a request ever comes back 401, the token is invalid/expired — clear it
-// and send the user back to login.
+// Clear expired/invalid token on 401
 api.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -45,19 +43,37 @@ export const resetPasswordRequest = (token, password) =>
 export const getFolders = () => api.get("/folders").then((res) => res.data);
 export const createFolder = (name, description = "") =>
   api.post("/folders", { name, description }).then((res) => res.data);
+export const updateFolder = (id, payload) =>
+  api.put(`/folders/${id}`, payload).then((res) => res.data);
 export const deleteFolder = (id) => api.delete(`/folders/${id}`).then((res) => res.data);
 
-// ---- Bookmarks (Phase 1) ----
-// Returns { bookmarks, pagination: { total, page, limit, pages } }
-export const getBookmarks = ({ search = "", folder = "", tag = "", page = 1, limit = 9 } = {}) => {
+// ---- Bookmarks ----
+export const getBookmarks = ({
+  search = "",
+  folder = "",
+  tag = "",
+  status = "",
+  pinned = "",
+  sort = "",
+  page = 1,
+  limit = 9,
+} = {}) => {
   const params = { page, limit };
   if (search) params.search = search;
   if (folder && folder !== "All") params.folder = folder;
   if (tag && tag !== "All") params.tag = tag;
+  if (status && status !== "All") params.status = status;
+  if (pinned) params.pinned = pinned;
+  if (sort) params.sort = sort;
   return api.get("/bookmarks", { params }).then((res) => res.data);
 };
 
-// Returns { query, results, count, limit }
+export const getBookmarkById = (id) =>
+  api.get(`/bookmarks/${id}`).then((res) => res.data);
+
+export const recordBookmarkAccess = (id) =>
+  api.patch(`/bookmarks/${id}/access`).then((res) => res.data);
+
 export const semanticSearchBookmarks = ({ q = "", limit = 12, folder = "", tag = "" } = {}) => {
   const params = { q, limit };
   if (folder && folder !== "All") params.folder = folder;
@@ -76,7 +92,7 @@ export const updateBookmark = (id, bookmark) =>
 export const deleteBookmark = (id) =>
   api.delete(`/bookmarks/${id}`).then((res) => res.data);
 
-// ---- AI Insights & Webpage Understanding (Phase 2) ----
+// ---- AI Insights & Webpage Understanding ----
 export const extractUrlPreview = (url) =>
   api.post("/bookmarks/extract-preview", { url }).then((res) => res.data);
 
@@ -106,5 +122,29 @@ export const recommendBookmarkFolder = (id) =>
 
 export const respondToFolderRecommendation = (id, payload) =>
   api.patch(`/bookmarks/${id}/folder/recommendation`, payload).then((res) => res.data);
+
+// ---- Similar Website Discovery ----
+export const getBookmarkRecommendations = (bookmarkId, { includeDismissed = false } = {}) =>
+  api
+    .get(`/bookmarks/${bookmarkId}/recommendations`, {
+      params: includeDismissed ? { includeDismissed: "true" } : {},
+    })
+    .then((res) => res.data);
+
+export const discoverBookmarkRecommendations = (bookmarkId, { limit = 5 } = {}) =>
+  api
+    .post(`/bookmarks/${bookmarkId}/recommendations/discover`, { limit })
+    .then((res) => res.data);
+
+export const getUserRecommendations = ({ status = "pending", page = 1, limit = 12 } = {}) =>
+  api
+    .get("/recommendations", { params: { status, page, limit } })
+    .then((res) => res.data);
+
+export const saveRecommendationAsBookmark = (recommendationId, payload = {}) =>
+  api.post(`/recommendations/${recommendationId}/save`, payload).then((res) => res.data);
+
+export const dismissRecommendation = (recommendationId) =>
+  api.patch(`/recommendations/${recommendationId}/dismiss`).then((res) => res.data);
 
 export default api;

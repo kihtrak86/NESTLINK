@@ -2,7 +2,7 @@ import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import Spinner from "./ui/Spinner";
 
-// Landing / login / signup: already-authenticated users go straight to the app.
+// Landing / login / signup: already-authenticated users go straight to the workspace.
 export default function PublicOnlyRoute({ children }) {
   const { isAuthenticated, loading } = useAuth();
 
@@ -15,7 +15,7 @@ export default function PublicOnlyRoute({ children }) {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/app" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   return children;

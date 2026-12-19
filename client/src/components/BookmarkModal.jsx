@@ -20,7 +20,7 @@ export default function BookmarkModal({ isOpen, onClose, onSave, initialData, fo
   const [isNewFolder, setIsNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
 
-  // Phase 2 URL metadata preview state
+  // URL metadata preview state
   const [extracting, setExtracting] = useState(false);
   const [extractStatus, setExtractStatus] = useState("");
   const [extractError, setExtractError] = useState("");

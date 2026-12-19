@@ -197,7 +197,7 @@ test("extractWebpageMetadata enforces byte size limits, timeouts, HTTP errors, a
         lookupImpl: publicLookup,
         cache,
       }),
-    (err) => err instanceof MetadataExtractionError && err.code === "UPSTREAM_HTTP_ERROR"
+    (err) => err instanceof MetadataExtractionError && err.code === "UPSTREAM_HTTP_CLIENT_ERROR"
   );
 
   // Case C: Successful fetch is cached and avoids duplicate network calls

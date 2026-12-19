@@ -36,13 +36,17 @@ function extractJsonObject(rawText) {
   }
 }
 
+function sanitizeDelimiterText(value) {
+  return String(value || "").replace(/<\/?UNTRUSTED_WEBPAGE_DATA>/gi, "");
+}
+
 function buildUntrustedBookmarkContext({ bookmark = {}, extractedMetadata = {}, extractedText = "" }) {
-  const title = (bookmark.title || extractedMetadata.title || "").trim();
-  const description = (bookmark.description || extractedMetadata.description || "").trim();
-  const url = (bookmark.url || extractedMetadata.canonicalUrl || "").trim();
-  const domain = (extractedMetadata.domain || "").trim();
-  const author = (extractedMetadata.author || "").trim();
-  const content = (extractedText || extractedMetadata.textPreview || "").trim().slice(0, 6000);
+  const title = sanitizeDelimiterText(bookmark.title || extractedMetadata.title || "").trim();
+  const description = sanitizeDelimiterText(bookmark.description || extractedMetadata.description || "").trim();
+  const url = sanitizeDelimiterText(bookmark.url || extractedMetadata.canonicalUrl || "").trim();
+  const domain = sanitizeDelimiterText(extractedMetadata.domain || "").trim();
+  const author = sanitizeDelimiterText(extractedMetadata.author || "").trim();
+  const content = sanitizeDelimiterText(extractedText || extractedMetadata.textPreview || "").trim().slice(0, 6000);
 
   const lines = [
     "<UNTRUSTED_WEBPAGE_DATA>",

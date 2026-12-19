@@ -1,0 +1,216 @@
+[
+  {
+    "id": "gt-react-perf",
+    "inDomain": true,
+    "bookmark": {
+      "title": "React Rendering Optimization & useMemo",
+      "description": "How to optimize React component re-renders, memoization, and bundle splitting",
+      "url": "https://example-blog.dev/react-rendering-guide",
+      "folder": "Frontend",
+      "tags": [
+        "react",
+        "javascript",
+        "performance",
+        "frontend"
+      ]
+    },
+    "relevantDomains": [
+      "react.dev",
+      "web.dev",
+      "developer.mozilla.org",
+      "patterns.dev",
+      "kentcdodds.com",
+      "joshwcomeau.com"
+    ]
+  },
+  {
+    "id": "gt-fastapi-backend",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Async Python Microservices with FastAPI",
+      "description": "Building REST APIs in Python with FastAPI, Pydantic validation, and Uvicorn",
+      "url": "https://example-blog.dev/fastapi-microservices",
+      "folder": "Backend",
+      "tags": [
+        "python",
+        "fastapi",
+        "api",
+        "backend"
+      ]
+    },
+    "relevantDomains": [
+      "fastapi.tiangolo.com",
+      "nodejs.org",
+      "expressjs.com",
+      "martinfowler.com",
+      "github.com"
+    ]
+  },
+  {
+    "id": "gt-mongodb-vector",
+    "inDomain": true,
+    "bookmark": {
+      "title": "MongoDB Atlas Vector Search Indexing",
+      "description": "Configuring HNSW vector indexes and aggregation pipelines in MongoDB",
+      "url": "https://example-blog.dev/mongodb-vector-indexing",
+      "folder": "Databases",
+      "tags": [
+        "mongodb",
+        "database",
+        "vector-search",
+        "nosql"
+      ]
+    },
+    "relevantDomains": [
+      "mongodb.com",
+      "postgresql.org",
+      "redis.io"
+    ]
+  },
+  {
+    "id": "gt-ai-embeddings",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Sentence Transformers & ONNX Runtime Inference",
+      "description": "Deploying all-MiniLM-L6-v2 text embeddings with ONNX Runtime for semantic search",
+      "url": "https://example-blog.dev/onnx-embeddings",
+      "folder": "AI/ML",
+      "tags": [
+        "ai",
+        "machine-learning",
+        "embeddings",
+        "onnx",
+        "nlp"
+      ]
+    },
+    "relevantDomains": [
+      "huggingface.co",
+      "sbert.net",
+      "onnxruntime.ai",
+      "ai.google.dev",
+      "lilianweng.github.io"
+    ]
+  },
+  {
+    "id": "gt-security-ssrf",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Preventing SSRF and Prompt Injection in Web APIs",
+      "description": "OWASP guidelines for URL validation, DNS rebinding protection, and API security",
+      "url": "https://example-blog.dev/ssrf-prevention",
+      "folder": "Security",
+      "tags": [
+        "security",
+        "owasp",
+        "ssrf",
+        "web-security"
+      ]
+    },
+    "relevantDomains": [
+      "cheatsheetseries.owasp.org",
+      "developer.mozilla.org"
+    ]
+  },
+  {
+    "id": "gt-css-tailwind",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Modern Responsive Layouts with Tailwind CSS",
+      "description": "Utility-first CSS design systems, dark mode tokens, and accessibility",
+      "url": "https://example-blog.dev/tailwind-design-system",
+      "folder": "Design",
+      "tags": [
+        "css",
+        "tailwind",
+        "ui",
+        "design-system",
+        "accessibility"
+      ]
+    },
+    "relevantDomains": [
+      "tailwindcss.com",
+      "developer.mozilla.org",
+      "web.dev",
+      "nngroup.com",
+      "w3.org",
+      "joshwcomeau.com"
+    ]
+  },
+  {
+    "id": "gt-docker-devops",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Multi-Stage Dockerfiles for Node and Python",
+      "description": "Containerizing full-stack services for production deployment",
+      "url": "https://example-blog.dev/docker-multistage",
+      "folder": "DevOps",
+      "tags": [
+        "docker",
+        "containers",
+        "devops",
+        "deployment"
+      ]
+    },
+    "relevantDomains": [
+      "docs.docker.com",
+      "vercel.com",
+      "docs.render.com",
+      "roadmap.sh"
+    ]
+  },
+  {
+    "id": "gt-node-express",
+    "inDomain": true,
+    "bookmark": {
+      "title": "Express.js Rate Limiting & Middleware Architecture",
+      "description": "Structuring Node.js REST APIs with JWT authentication and error handling",
+      "url": "https://example-blog.dev/express-middleware",
+      "folder": "Backend",
+      "tags": [
+        "nodejs",
+        "express",
+        "javascript",
+        "backend"
+      ]
+    },
+    "relevantDomains": [
+      "nodejs.org",
+      "expressjs.com",
+      "developer.mozilla.org",
+      "roadmap.sh",
+      "martinfowler.com"
+    ]
+  },
+  {
+    "id": "gt-neg-sports",
+    "inDomain": false,
+    "bookmark": {
+      "title": "Sofascore Live Football Scores & Standings",
+      "description": "Live soccer match results, league tables, and player ratings",
+      "url": "https://www.sofascore.com/",
+      "folder": "Personal",
+      "tags": [
+        "football",
+        "sports",
+        "scores"
+      ]
+    },
+    "relevantDomains": []
+  },
+  {
+    "id": "gt-neg-cooking",
+    "inDomain": false,
+    "bookmark": {
+      "title": "Authentic Hyderabadi Biryani Recipe",
+      "description": "Step-by-step traditional basmati rice and spice marinade cooking guide",
+      "url": "https://example-cooking.org/hyderabadi-biryani",
+      "folder": "Personal",
+      "tags": [
+        "cooking",
+        "recipes",
+        "food"
+      ]
+    },
+    "relevantDomains": []
+  }
+]

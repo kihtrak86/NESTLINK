@@ -125,7 +125,16 @@ const bookmarkSchema = new mongoose.Schema(
               .map((t) => t.trim())
               .filter(Boolean),
     },
-    // Phase 1: 384-dimensional vector from sentence-transformers/all-MiniLM-L6-v2
+    // Dashboard quick-access & pinning fields
+    isPinned: {
+      type: Boolean,
+      default: false,
+    },
+    lastAccessedAt: {
+      type: Date,
+      default: null,
+    },
+    // 384-dimensional vector from sentence-transformers/all-MiniLM-L6-v2
     // Excluded from default queries so vectors are never leaked to frontend responses
     embedding: {
       type: [Number],
@@ -147,7 +156,7 @@ const bookmarkSchema = new mongoose.Schema(
       default: undefined,
       select: false,
     },
-    // Phase 2: Intelligent Bookmark Understanding fields
+    // AI Bookmark Understanding fields
     extractedMetadata: {
       type: extractedMetadataSchema,
       default: () => ({}),
@@ -183,10 +192,11 @@ const bookmarkSchema = new mongoose.Schema(
       default: null,
     },
   },
-  { timestamps: true } // adds createdAt & updatedAt
+  { timestamps: true }
 );
 
 bookmarkSchema.index({ user: 1, createdAt: -1 });
+bookmarkSchema.index({ user: 1, isPinned: -1, createdAt: -1 });
 bookmarkSchema.index({ user: 1, processingStatus: 1 });
 bookmarkSchema.index({ user: 1, url: 1 });
 

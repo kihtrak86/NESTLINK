@@ -2,6 +2,8 @@ const express = require("express");
 const router = express.Router();
 const {
   getBookmarks,
+  getBookmarkById,
+  recordBookmarkAccess,
   semanticSearchBookmarks,
   getTags,
   createBookmark,
@@ -20,6 +22,10 @@ const {
   recommendBookmarkFolder,
   respondToFolderRecommendation,
 } = require("../controllers/aiInsightsController");
+const {
+  getBookmarkRecommendations,
+  discoverBookmarkRecommendations,
+} = require("../controllers/recommendationController");
 const { protect } = require("../middleware/auth");
 const { createRateLimiter } = require("../middleware/rateLimit");
 
@@ -37,18 +43,19 @@ const extractOperationLimiter = createRateLimiter({
 
 router.use(protect);
 
-// Phase 1 routes
+// Search & tag routes
 router.get("/semantic-search", semanticSearchBookmarks);
 router.get("/tags", getTags);
 
-// Phase 2 pre-save URL metadata preview
+// Pre-save URL metadata preview
 router.post("/extract-preview", extractOperationLimiter, extractUrlPreview);
 
-// Phase 1 CRUD routes
+// Core CRUD & access routes
 router.route("/").get(getBookmarks).post(createBookmark);
-router.route("/:id").put(updateBookmark).delete(deleteBookmark);
+router.route("/:id").get(getBookmarkById).put(updateBookmark).delete(deleteBookmark);
+router.patch("/:id/access", recordBookmarkAccess);
 
-// Phase 2 per-bookmark AI insights & suggestion routes
+// Per-bookmark AI insights & suggestion routes
 router.get("/:id/ai-insights", getAiInsights);
 router.get("/:id/processing-status", getProcessingStatus);
 router.post("/:id/process", aiOperationLimiter, triggerBookmarkProcessing);
@@ -58,5 +65,9 @@ router.post("/:id/tags/suggest", aiOperationLimiter, suggestBookmarkTags);
 router.patch("/:id/tags/suggestions", respondToTagSuggestions);
 router.post("/:id/folder/recommend", aiOperationLimiter, recommendBookmarkFolder);
 router.patch("/:id/folder/recommendation", respondToFolderRecommendation);
+
+// Per-bookmark similar website discovery routes
+router.get("/:id/recommendations", getBookmarkRecommendations);
+router.post("/:id/recommendations/discover", aiOperationLimiter, discoverBookmarkRecommendations);
 
 module.exports = router;

@@ -8,6 +8,7 @@ Exposes:
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -67,7 +68,7 @@ class BatchEmbedResponse(BaseModel):
 
 def verify_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
     configured_key = os.getenv("EMBEDDING_API_KEY", "").strip()
-    if configured_key and x_api_key != configured_key:
+    if configured_key and not hmac.compare_digest(x_api_key or "", configured_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing embedding service API key.",

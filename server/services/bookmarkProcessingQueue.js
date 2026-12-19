@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const { extractWebpageMetadata } = require("./metadataExtractorService");
 const {
   generateAllBookmarkInsights,
@@ -90,6 +91,7 @@ class BookmarkProcessingQueue {
           "SSRF_BLOCKED",
           "UNSUPPORTED_CONTENT_TYPE",
           "RESPONSE_TOO_LARGE",
+          "UPSTREAM_HTTP_CLIENT_ERROR",
           "LLM_NOT_CONFIGURED",
           "UNSUPPORTED_LLM_PROVIDER",
         ]);
@@ -104,7 +106,7 @@ class BookmarkProcessingQueue {
   }
 
   /**
-   * Executes the full Phase 2 pipeline for a single user-owned bookmark.
+   * Executes the full asynchronous enrichment pipeline for a single user-owned bookmark.
    */
   async processBookmark(
     bookmarkId,
@@ -217,8 +219,9 @@ class BookmarkProcessingQueue {
     ]);
 
     const updateSet = {
-      ...(extractionSucceeded ? { extractedMetadata } : {}),
-      contentHash: nextContentHash,
+      ...(extractionSucceeded
+        ? { extractedMetadata, contentHash: nextContentHash }
+        : { contentHash: "" }),
       lastProcessedAt: new Date(),
     };
 
@@ -396,6 +399,32 @@ class BookmarkProcessingQueue {
       return { status: "skipped", reason: "bookmark_deleted_during_processing" };
     }
 
+    // Stage 6: Non-blocking similar website discovery using enriched bookmark + embedding
+    const canRunStage6 =
+      Boolean(this.deps.discoverRecommendationsForBookmark) ||
+      mongoose.connection.readyState === 1;
+    if (
+      canRunStage6 &&
+      process.env.RECOMMENDATIONS_AUTO_DISCOVER !== "false" &&
+      !this.cancelled.has(key)
+    ) {
+      try {
+        const discoverFn =
+          this.deps.discoverRecommendationsForBookmark ||
+          require("./recommendationService").discoverRecommendationsForBookmark;
+        const enrichedBookmark = {
+          ...(typeof bookmark.toObject === "function" ? bookmark.toObject() : bookmark),
+          ...updateSet,
+        };
+        await discoverFn(enrichedBookmark);
+      } catch (recErr) {
+        logger.warn("pipeline.recommendations_failed", {
+          bookmarkId: key,
+          message: recErr?.message,
+        });
+      }
+    }
+
     logger.info("pipeline.finished", {
       bookmarkId: key,
       status: finalStatus,
@@ -404,6 +433,37 @@ class BookmarkProcessingQueue {
     });
 
     return { status: finalStatus, errors };
+  }
+
+  /**
+   * Recovers bookmarks left in transient states ('pending', 'extracting', 'analyzing')
+   * after an unexpected process restart or Render spin-down.
+   */
+  async recoverStaleJobs({ staleAfterMs = 2 * 60 * 1000, limit = 25 } = {}) {
+    const BookmarkModel = this.deps.BookmarkModel || require("../models/Bookmark");
+    const cutoff = new Date(Date.now() - staleAfterMs);
+
+    const staleBookmarks = await BookmarkModel.find({
+      processingStatus: { $in: ["pending", "extracting", "analyzing"] },
+      updatedAt: { $lte: cutoff },
+    })
+      .select("_id user")
+      .sort({ updatedAt: 1 })
+      .limit(limit)
+      .lean();
+
+    let recoveredCount = 0;
+    for (const item of staleBookmarks) {
+      const res = this.enqueue(item._id, item.user, { force: false });
+      if (res.queued) {
+        recoveredCount += 1;
+      }
+    }
+
+    if (recoveredCount > 0) {
+      logger.info("pipeline.stale_jobs_recovered", { count: recoveredCount });
+    }
+    return recoveredCount;
   }
 }
 

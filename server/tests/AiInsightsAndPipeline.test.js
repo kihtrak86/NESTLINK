@@ -415,17 +415,17 @@ test("BookmarkProcessingQueue handles partial failures, retries, user isolation,
 // ---------------------------------------------------------------------------
 // 7. Embedding Text Backward Compatibility
 // ---------------------------------------------------------------------------
-test("buildBookmarkEmbeddingText preserves Phase 1 format and cleanly adds optional AI summary", () => {
-  const phase1 = buildBookmarkEmbeddingText({
+test("buildBookmarkEmbeddingText builds base format and cleanly adds optional AI summary", () => {
+  const baseText = buildBookmarkEmbeddingText({
     title: "Express Guide",
     description: "Routing basics",
     url: "https://expressjs.com/guide",
     tags: ["node"],
     folder: "Backend",
   });
-  assert.ok(!phase1.includes("Summary:"));
+  assert.ok(!baseText.includes("Summary:"));
 
-  const phase2 = buildBookmarkEmbeddingText({
+  const enrichedText = buildBookmarkEmbeddingText({
     title: "Express Guide",
     description: "Routing basics",
     url: "https://expressjs.com/guide",
@@ -433,5 +433,5 @@ test("buildBookmarkEmbeddingText preserves Phase 1 format and cleanly adds optio
     folder: "Backend",
     aiSummary: "Explains Express routing and middleware architecture.",
   });
-  assert.match(phase2, /Summary: Explains Express routing/);
+  assert.match(enrichedText, /Summary: Explains Express routing/);
 });

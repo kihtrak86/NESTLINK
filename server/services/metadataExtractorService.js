@@ -222,8 +222,9 @@ async function extractWebpageMetadata(
     }
 
     if (!response.ok) {
+      const isRetryableStatus = response.status === 429 || response.status >= 500;
       throw new MetadataExtractionError(`Webpage returned HTTP ${response.status}.`, {
-        code: "UPSTREAM_HTTP_ERROR",
+        code: isRetryableStatus ? "UPSTREAM_HTTP_ERROR" : "UPSTREAM_HTTP_CLIENT_ERROR",
         statusCode: 502,
         publicMessage: `The target webpage could not be accessed (HTTP ${response.status}).`,
       });

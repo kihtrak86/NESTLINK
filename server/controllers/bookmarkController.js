@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Bookmark = require("../models/Bookmark");
 const Folder = require("../models/Folder");
+const { validateUrlSyntax, UrlSecurityError } = require("../utils/urlSecurity");
 const {
   normalizeText,
   buildBookmarkEmbeddingText,
@@ -18,6 +19,8 @@ const DEFAULT_VECTOR_INDEX_NAME = process.env.ATLAS_VECTOR_INDEX_NAME || "bookma
 const MAX_SEMANTIC_QUERY_LENGTH = 500;
 const DEFAULT_SEMANTIC_LIMIT = 10;
 const MAX_SEMANTIC_LIMIT = 50;
+
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Escapes special regex characters for safe keyword search
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -48,7 +51,7 @@ const ensureFolderExists = async (userId, folderName) => {
   }
 };
 
-// Helper: schedules Phase 2 async processing only when DB is connected and not disabled
+// Schedules async AI processing only when DB is connected and auto-processing is enabled
 const scheduleBackgroundAiProcessing = (bookmarkId, userId, options = {}) => {
   if (
     process.env.AI_AUTO_PROCESS === "false" ||
@@ -61,11 +64,11 @@ const scheduleBackgroundAiProcessing = (bookmarkId, userId, options = {}) => {
 };
 
 // @desc  Get all bookmarks for logged-in user
-//        Supports ?search= ?folder= ?tag= ?page= ?limit=
+//        Supports ?search= ?folder= ?tag= ?status= ?pinned= ?sort= ?page= ?limit=
 // @route GET /api/bookmarks
 const getBookmarks = async (req, res) => {
   try {
-    const { search, folder, tag } = req.query;
+    const { search, folder, tag, status, pinned, sort } = req.query;
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 9, 1), 100);
     const skip = (page - 1) * limit;
@@ -80,19 +83,51 @@ const getBookmarks = async (req, res) => {
       query.tags = tag;
     }
 
+    if (pinned === "true") {
+      query.isPinned = true;
+    }
+
+    if (status && status !== "All") {
+      if (status === "needs_review") {
+        query.$and = [
+          ...(query.$and || []),
+          {
+            $or: [
+              { "suggestedTags.status": "pending" },
+              { "suggestedFolder.status": "pending" },
+            ],
+          },
+        ];
+      } else {
+        query.processingStatus = status;
+      }
+    }
+
     if (search) {
       const regex = new RegExp(escapeRegex(search), "i");
-      query.$or = [
-        { title: regex },
-        { description: regex },
-        { folder: regex },
-        { tags: regex },
-        { "aiSummary.text": regex },
+      query.$and = [
+        ...(query.$and || []),
+        {
+          $or: [
+            { title: regex },
+            { description: regex },
+            { folder: regex },
+            { tags: regex },
+            { "aiSummary.text": regex },
+          ],
+        },
       ];
     }
 
+    let sortSpec = { createdAt: -1 };
+    if (sort === "oldest") sortSpec = { createdAt: 1 };
+    else if (sort === "title_asc") sortSpec = { title: 1 };
+    else if (sort === "title_desc") sortSpec = { title: -1 };
+    else if (sort === "recently_accessed") sortSpec = { lastAccessedAt: -1, createdAt: -1 };
+    else if (sort === "pinned_first") sortSpec = { isPinned: -1, createdAt: -1 };
+
     const [bookmarks, total] = await Promise.all([
-      Bookmark.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Bookmark.find(query).sort(sortSpec).skip(skip).limit(limit),
       Bookmark.countDocuments(query),
     ]);
 
@@ -107,6 +142,53 @@ const getBookmarks = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch bookmarks" });
+  }
+};
+
+// @desc  Get a single user-owned bookmark by ID
+// @route GET /api/bookmarks/:id
+const getBookmarkById = async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid bookmark ID" });
+    }
+
+    const bookmark = await Bookmark.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
+
+    if (!bookmark) {
+      return res.status(404).json({ message: "Bookmark not found" });
+    }
+
+    return res.status(200).json(sanitizeBookmark(bookmark));
+  } catch (error) {
+    return res.status(500).json({ message: "Failed to fetch bookmark" });
+  }
+};
+
+// @desc  Record that the user opened/accessed a bookmark
+// @route PATCH /api/bookmarks/:id/access
+const recordBookmarkAccess = async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid bookmark ID" });
+    }
+
+    const bookmark = await Bookmark.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      { $set: { lastAccessedAt: new Date() } },
+      { new: true }
+    );
+
+    if (!bookmark) {
+      return res.status(404).json({ message: "Bookmark not found" });
+    }
+
+    return res.status(200).json(sanitizeBookmark(bookmark));
+  } catch (error) {
+    return res.status(500).json({ message: "Failed to update bookmark access timestamp" });
   }
 };
 
@@ -151,7 +233,6 @@ const semanticSearchBookmarks = async (req, res) => {
         ? req.user._id
         : new mongoose.Types.ObjectId(req.user._id);
 
-    // Generate normalized 384-dim query embedding
     const { embedding: queryVector } = await generateEmbedding(query);
 
     const vectorFilter = { user: userObjectId };
@@ -163,7 +244,6 @@ const semanticSearchBookmarks = async (req, res) => {
       postMatch.tags = tag;
     }
 
-    // Over-fetch slightly inside Atlas Vector Search when optional folder/tag filters are active
     const vectorLimit =
       (folder && folder !== "All") || (tag && tag !== "All")
         ? Math.min(limit * 3, 150)
@@ -181,7 +261,6 @@ const semanticSearchBookmarks = async (req, res) => {
           filter: vectorFilter,
         },
       },
-      // Defensive user isolation & optional folder/tag filtering
       { $match: postMatch },
       {
         $addFields: {
@@ -249,11 +328,23 @@ const getTags = async (req, res) => {
   }
 };
 
-// @desc  Create a bookmark (generates initial embedding & queues non-blocking Phase 2 AI pipeline)
+// @desc  Create a bookmark (validates URL/SSRF rules, generates embedding & queues async AI)
 // @route POST /api/bookmarks
 const createBookmark = async (req, res) => {
   try {
-    const { title, description = "", url, folder, tags, autoProcess = true } = req.body;
+    const {
+      title,
+      description = "",
+      url,
+      folder,
+      tags,
+      isPinned = false,
+      autoProcess = true,
+    } = req.body;
+
+    // Reject SSRF/localhost/malformed URLs upfront before saving or queuing
+    const parsedUrl = validateUrlSyntax(url);
+    const normalizedUrl = parsedUrl.toString();
 
     const willAutoProcess =
       autoProcess !== false &&
@@ -263,18 +354,17 @@ const createBookmark = async (req, res) => {
     const bookmarkPayload = {
       title,
       description,
-      url,
+      url: normalizedUrl,
       folder,
       tags,
+      isPinned: Boolean(isPinned),
       user: req.user._id,
       processingStatus: willAutoProcess ? "pending" : "idle",
     };
 
-    // Validate before making an external embedding call
     const draftBookmark = new Bookmark(bookmarkPayload);
     await draftBookmark.validate();
 
-    // Generate embedding; degrade gracefully if the embedding service is temporarily down
     try {
       const embeddingData = await generateBookmarkEmbeddingData({
         title: draftBookmark.title,
@@ -302,6 +392,9 @@ const createBookmark = async (req, res) => {
 
     res.status(201).json(sanitizeBookmark(bookmark));
   } catch (error) {
+    if (error instanceof UrlSecurityError) {
+      return res.status(error.statusCode).json({ message: error.publicMessage, code: error.code });
+    }
     if (error.name === "ValidationError") {
       const messages = Object.values(error.errors).map((e) => e.message);
       return res.status(400).json({ message: messages.join(", ") });
@@ -310,11 +403,14 @@ const createBookmark = async (req, res) => {
   }
 };
 
-// @desc  Update a bookmark (regenerates embedding only when relevant content changed or missing;
-//        preserves user edits independently from AI insights)
+// @desc  Update a bookmark (regenerates embedding only when relevant content changed or missing)
 // @route PUT /api/bookmarks/:id
 const updateBookmark = async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid bookmark ID" });
+    }
+
     const existing = await Bookmark.findOne({
       _id: req.params.id,
       user: req.user._id,
@@ -324,14 +420,18 @@ const updateBookmark = async (req, res) => {
       return res.status(404).json({ message: "Bookmark not found" });
     }
 
-    const { title, description, url, folder, tags } = req.body;
+    const { title, description, url, folder, tags, isPinned } = req.body;
     const previousUrl = existing.url;
 
     if (title !== undefined) existing.title = title;
     if (description !== undefined) existing.description = description;
-    if (url !== undefined) existing.url = url;
+    if (url !== undefined) {
+      const parsedUrl = validateUrlSyntax(url);
+      existing.url = parsedUrl.toString();
+    }
     if (folder !== undefined) existing.folder = folder;
     if (tags !== undefined) existing.tags = tags;
+    if (isPinned !== undefined) existing.isPinned = Boolean(isPinned);
 
     await existing.validate();
 
@@ -342,6 +442,7 @@ const updateBookmark = async (req, res) => {
           ? "pending"
           : "idle";
       existing.aiProcessingError = null;
+      existing.contentHash = "";
     }
 
     const aiSummaryForEmbedding =
@@ -380,7 +481,6 @@ const updateBookmark = async (req, res) => {
           "[UpdateBookmark] Embedding regeneration failed; keeping bookmark update:",
           embeddingErr.message
         );
-        // Clear stale hash so backfill knows this bookmark needs re-embedding
         existing.embeddingContentHash = undefined;
       }
     }
@@ -394,6 +494,9 @@ const updateBookmark = async (req, res) => {
 
     res.status(200).json(sanitizeBookmark(updated));
   } catch (error) {
+    if (error instanceof UrlSecurityError) {
+      return res.status(error.statusCode).json({ message: error.publicMessage, code: error.code });
+    }
     if (error.name === "ValidationError") {
       const messages = Object.values(error.errors).map((e) => e.message);
       return res.status(400).json({ message: messages.join(", ") });
@@ -402,10 +505,14 @@ const updateBookmark = async (req, res) => {
   }
 };
 
-// @desc  Delete a bookmark (cancels any in-flight Phase 2 job and removes stored embedding)
+// @desc  Delete a bookmark (cancels any in-flight background job and removes stored embedding)
 // @route DELETE /api/bookmarks/:id
 const deleteBookmark = async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid bookmark ID" });
+    }
+
     defaultProcessingQueue.cancelBookmark(req.params.id);
 
     const bookmark = await Bookmark.findOneAndDelete({
@@ -425,6 +532,8 @@ const deleteBookmark = async (req, res) => {
 
 module.exports = {
   getBookmarks,
+  getBookmarkById,
+  recordBookmarkAccess,
   semanticSearchBookmarks,
   getTags,
   createBookmark,

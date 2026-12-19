@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import SimilarWebsitesPanel from "./SimilarWebsitesPanel";
 import ProcessingStatusBadge from "./ProcessingStatusBadge";
 import { badgeStyle, colorFor } from "../utils/colors";
 import {
@@ -27,6 +29,7 @@ export default function BookmarkDetailsModal({
   onBookmarkUpdated,
   onRespondTag,
   onRespondFolder,
+  onRecommendationSaved,
 }) {
   const [busyAction, setBusyAction] = useState("");
   const [actionError, setActionError] = useState("");
@@ -164,7 +167,15 @@ export default function BookmarkDetailsModal({
                 : "Not analyzed yet"}
             </p>
           </div>
-          <button
+          <div className="flex items-center gap-2">
+            <Link
+              to={`/bookmarks/${bookmark._id}`}
+              onClick={onClose}
+              className="btn-ghost btn-sm"
+            >
+              Full page
+            </Link>
+            <button
             type="button"
             onClick={handleFullReprocess}
             disabled={Boolean(busyAction) || processing}
@@ -172,6 +183,7 @@ export default function BookmarkDetailsModal({
           >
             {busyAction === "process" || processing ? "Processing..." : "Re-analyze page"}
           </button>
+          </div>
         </div>
 
         <div className="flex flex-col gap-5">
@@ -428,7 +440,14 @@ export default function BookmarkDetailsModal({
             )}
           </section>
 
-          {/* 4. Extracted Webpage Metadata */}
+          {/* Similar & Related Websites */}
+          <SimilarWebsitesPanel
+            bookmarkId={bookmark._id}
+            processingStatus={bookmark.processingStatus}
+            onBookmarkSaved={onRecommendationSaved}
+          />
+
+          {/* 5. Extracted Webpage Metadata */}
           <section className="rounded-xl border border-[#ebebeb] dark:border-[#242424] p-4">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-[#666] dark:text-[#a1a1a1] mb-3">
               Webpage Metadata

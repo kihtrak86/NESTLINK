@@ -41,7 +41,7 @@ function extractUrlContext(rawUrl) {
 
 /**
  * Builds the canonical text representation of a bookmark for embedding generation.
- * Preserves exact Phase 1 output when aiSummary is omitted, and enriches embeddings
+ * Preserves base text format when aiSummary is omitted, and enriches embeddings
  * cleanly when an AI-generated summary is available.
  */
 function buildBookmarkEmbeddingText({

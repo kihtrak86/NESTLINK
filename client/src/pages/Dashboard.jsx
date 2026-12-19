@@ -1,166 +1,109 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import SearchBar from "../components/SearchBar";
-import FolderGrid from "../components/FolderGrid";
-import TagFilter from "../components/TagFilter";
-import Pagination from "../components/Pagination";
 import BookmarkCard from "../components/BookmarkCard";
+import RecommendationCard from "../components/RecommendationCard";
 import BookmarkModal from "../components/BookmarkModal";
 import BookmarkDetailsModal from "../components/BookmarkDetailsModal";
-import ManageFoldersModal from "../components/ManageFoldersModal";
-import EmptyState from "../components/EmptyState";
+import ConfirmDeleteModal from "../components/ConfirmDeleteModal";
+import { colorFor } from "../utils/colors";
 import {
   getBookmarks,
-  semanticSearchBookmarks,
   createBookmark,
   updateBookmark,
   deleteBookmark,
+  recordBookmarkAccess,
   getFolders,
-  deleteFolder,
   getTags,
   respondToTagSuggestions,
   respondToFolderRecommendation,
   getBookmarkAiInsights,
+  getUserRecommendations,
+  saveRecommendationAsBookmark,
+  dismissRecommendation,
 } from "../services/api";
 import { isProcessingActive } from "../utils/aiInsightsHelpers";
 
-const PAGE_SIZE = 9;
-const SEMANTIC_LIMIT = 12;
+function getHostname(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 
 export default function Dashboard() {
-  const [bookmarks, setBookmarks] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, pages: 1 });
-  const [folderRecords, setFolderRecords] = useState([]); // full { _id, name } objects
-  const [tags, setTags] = useState([]);
-  const [folderCounts, setFolderCounts] = useState({});
-  const [allCount, setAllCount] = useState(null);
+  const [recentBookmarks, setRecentBookmarks] = useState([]);
+  const [pinnedBookmarks, setPinnedBookmarks] = useState([]);
+  const [recommendations, setRecommendations] = useState([]);
+  const [pendingRecTotal, setPendingRecTotal] = useState(0);
+  const [folderRecords, setFolderRecords] = useState([]);
+  const [totalBookmarks, setTotalBookmarks] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [search, setSearch] = useState("");
-  const [searchMode, setSearchMode] = useState("keyword"); // "keyword" | "semantic"
-  const [folder, setFolder] = useState("All");
-  const [tag, setTag] = useState("All");
-  const [page, setPage] = useState(1);
+  // Quick-add bar state
+  const [quickUrl, setQuickUrl] = useState("");
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState("");
 
+  // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBookmark, setEditingBookmark] = useState(null);
   const [selectedDetailsId, setSelectedDetailsId] = useState(null);
-  const [isManageFoldersOpen, setIsManageFoldersOpen] = useState(false);
+  const [deletingBookmark, setDeletingBookmark] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const folderNames = useMemo(() => folderRecords.map((f) => f.name), [folderRecords]);
-  const isSemanticActive = searchMode === "semantic" && Boolean(search.trim());
   const selectedDetailsBookmark = useMemo(
-    () => bookmarks.find((b) => b._id === selectedDetailsId) || null,
-    [bookmarks, selectedDetailsId]
+    () =>
+      recentBookmarks.find((b) => b._id === selectedDetailsId) ||
+      pinnedBookmarks.find((b) => b._id === selectedDetailsId) ||
+      null,
+    [recentBookmarks, pinnedBookmarks, selectedDetailsId]
   );
 
-  const fetchFolders = useCallback(async () => {
-    try {
-      const data = await getFolders();
-      setFolderRecords(data);
-    } catch (err) {
-      // Non-fatal: folder dropdown just falls back to empty/default list
-    }
-  }, []);
-
-  const fetchTags = useCallback(async () => {
-    try {
-      const data = await getTags();
-      setTags(data);
-    } catch (err) {
-      // Non-fatal
-    }
-  }, []);
-
-  const fetchBookmarks = useCallback(async () => {
+  const loadDashboard = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
+      const [recentRes, pinnedRes, recRes, foldersRes] = await Promise.all([
+        getBookmarks({ limit: 6, sort: "newest" }),
+        getBookmarks({ pinned: "true", limit: 4 }),
+        getUserRecommendations({ status: "pending", limit: 3 }).catch(() => ({
+          recommendations: [],
+          pagination: { total: 0 },
+        })),
+        getFolders().catch(() => []),
+      ]);
 
-      if (searchMode === "semantic" && search.trim()) {
-        const data = await semanticSearchBookmarks({
-          q: search.trim(),
-          limit: SEMANTIC_LIMIT,
-          folder,
-          tag,
-        });
-        setBookmarks(data.results || []);
-        setPagination({
-          total: data.count ?? (data.results ? data.results.length : 0),
-          page: 1,
-          pages: 1,
-        });
-      } else {
-        const data = await getBookmarks({
-          search: searchMode === "keyword" ? search : "",
-          folder,
-          tag,
-          page,
-          limit: PAGE_SIZE,
-        });
-        setBookmarks(data.bookmarks);
-        setPagination(data.pagination);
-      }
+      setRecentBookmarks(recentRes.bookmarks || []);
+      setTotalBookmarks(recentRes.pagination?.total ?? 0);
+      setPinnedBookmarks(pinnedRes.bookmarks || []);
+      setRecommendations(recRes.recommendations || []);
+      setPendingRecTotal(recRes.pagination?.total ?? 0);
+      setFolderRecords(foldersRes || []);
     } catch (err) {
-      const serverMessage = err?.response?.data?.message;
-      if (searchMode === "semantic" && search.trim()) {
-        setError(
-          serverMessage ||
-            "AI Semantic Search is temporarily unavailable. You can switch to Keyword Search anytime."
-        );
-      } else {
-        setError(serverMessage || "Failed to load bookmarks. Is the backend server running?");
-      }
+      setError(err?.response?.data?.message || "Failed to load dashboard.");
     } finally {
       setLoading(false);
-    }
-  }, [search, searchMode, folder, tag, page]);
-
-  const fetchCounts = useCallback(async (names) => {
-    try {
-      const [all, ...rest] = await Promise.all([
-        getBookmarks({ folder: "All", limit: 1 }),
-        ...names.map((n) => getBookmarks({ folder: n, limit: 1 })),
-      ]);
-      setAllCount(all.pagination.total);
-      setFolderCounts(Object.fromEntries(names.map((n, i) => [n, rest[i].pagination.total])));
-    } catch (err) {
-      // Non-fatal: counts just stay blank
     }
   }, []);
 
   useEffect(() => {
-    fetchCounts(folderNames);
-  }, [folderNames, fetchCounts]);
+    loadDashboard();
+    getTags().catch(() => {});
+  }, [loadDashboard]);
 
-  useEffect(() => {
-    fetchFolders();
-    fetchTags();
-  }, [fetchFolders, fetchTags]);
-
-  // Reset to page 1 whenever a filter or search mode changes
-  useEffect(() => {
-    setPage(1);
-  }, [search, searchMode, folder, tag]);
-
-  // Debounce search input (slightly longer in semantic mode to avoid excess embedding calls)
-  useEffect(() => {
-    const delay = searchMode === "semantic" && search.trim() ? 400 : 250;
-    const timeout = setTimeout(() => {
-      fetchBookmarks();
-    }, delay);
-    return () => clearTimeout(timeout);
-  }, [fetchBookmarks, searchMode, search]);
-
-  // Poll active background AI jobs without hammering the API when idle
+  // Bounded polling for active background AI jobs
   const activeJobIds = useMemo(
     () =>
-      bookmarks
+      recentBookmarks
         .filter((b) => isProcessingActive(b.processingStatus))
         .map((b) => b._id)
         .join(","),
-    [bookmarks]
+    [recentBookmarks]
   );
 
   useEffect(() => {
@@ -172,11 +115,9 @@ export default function Dashboard() {
         const updates = await Promise.all(
           ids.map((id) => getBookmarkAiInsights(id).catch(() => null))
         );
-        const byId = new Map(
-          updates.filter(Boolean).map((u) => [u.bookmarkId, u])
-        );
+        const byId = new Map(updates.filter(Boolean).map((u) => [u.bookmarkId, u]));
         if (byId.size > 0) {
-          setBookmarks((prev) =>
+          setRecentBookmarks((prev) =>
             prev.map((b) => {
               const insight = byId.get(b._id);
               if (!insight) return b;
@@ -192,235 +133,355 @@ export default function Dashboard() {
               };
             })
           );
+          // Refresh recommendations once an AI job finishes Stage 6
+          const anyCompleted = updates.some(
+            (u) => u && ["completed", "partial"].includes(u.processingStatus)
+          );
+          if (anyCompleted) {
+            getUserRecommendations({ status: "pending", limit: 3 })
+              .then((recRes) => {
+                setRecommendations(recRes.recommendations || []);
+                setPendingRecTotal(recRes.pagination?.total ?? 0);
+              })
+              .catch(() => {});
+          }
         }
       } catch {
-        // Non-fatal polling error; next tick will retry
+        // ignore transient polling error
       }
     }, 3500);
 
     return () => clearInterval(interval);
   }, [activeJobIds]);
 
-  const handleOpenAdd = () => {
-    setEditingBookmark(null);
-    setIsModalOpen(true);
+  const handleQuickAdd = async (e) => {
+    e.preventDefault();
+    const rawUrl = quickUrl.trim();
+    if (!rawUrl || quickSaving) return;
+
+    try {
+      setQuickSaving(true);
+      setQuickError("");
+      const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+      const derivedTitle = quickTitle.trim() || getHostname(normalized);
+      await createBookmark({
+        title: derivedTitle,
+        url: normalized,
+        folder: folderNames[0] || "Personal",
+      });
+      setQuickUrl("");
+      setQuickTitle("");
+      await loadDashboard();
+    } catch (err) {
+      setQuickError(err?.response?.data?.message || "Please enter a valid http/https URL.");
+    } finally {
+      setQuickSaving(false);
+    }
   };
 
-  const handleOpenEdit = (bookmark) => {
-    setEditingBookmark(bookmark);
-    setIsModalOpen(true);
-  };
-
-  const handleCloseModal = () => {
-    setIsModalOpen(false);
-    setEditingBookmark(null);
-  };
-
-  const handleBookmarkUpdated = useCallback((updatedBookmark) => {
-    if (!updatedBookmark?._id) return;
-    setBookmarks((prev) =>
-      prev.map((b) => (b._id === updatedBookmark._id ? { ...updatedBookmark, score: b.score } : b))
+  const handleBookmarkUpdated = useCallback((updated) => {
+    if (!updated?._id) return;
+    setRecentBookmarks((prev) => prev.map((b) => (b._id === updated._id ? updated : b)));
+    setPinnedBookmarks((prev) =>
+      updated.isPinned
+        ? prev.some((b) => b._id === updated._id)
+          ? prev.map((b) => (b._id === updated._id ? updated : b))
+          : [updated, ...prev].slice(0, 4)
+        : prev.filter((b) => b._id !== updated._id)
     );
   }, []);
 
-  const handleSave = async (payload, id) => {
+  const handleTogglePin = async (bookmark) => {
+    const updated = await updateBookmark(bookmark._id, { isPinned: !bookmark.isPinned });
+    handleBookmarkUpdated(updated);
+  };
+
+  const handleSaveModal = async (payload, id) => {
     if (id) {
       const updated = await updateBookmark(id, payload);
       handleBookmarkUpdated(updated);
     } else {
       await createBookmark(payload);
-      fetchBookmarks(); // refetch so pagination/sort stays correct
+      await loadDashboard();
     }
-    fetchFolders();
-    fetchTags();
   };
 
   const handleRespondTag = async (bookmarkId, payload) => {
     const data = await respondToTagSuggestions(bookmarkId, payload);
-    if (data?.bookmark) {
-      handleBookmarkUpdated(data.bookmark);
-      fetchTags();
-    }
+    if (data?.bookmark) handleBookmarkUpdated(data.bookmark);
   };
 
   const handleRespondFolder = async (bookmarkId, payload) => {
     const data = await respondToFolderRecommendation(bookmarkId, payload);
     if (data?.bookmark) {
       handleBookmarkUpdated(data.bookmark);
-      fetchFolders();
+      getFolders().then(setFolderRecords).catch(() => {});
     }
   };
 
-  const handleDelete = async (id) => {
-    const confirmed = window.confirm("Delete this bookmark? This cannot be undone.");
-    if (!confirmed) return;
-
-    const prevBookmarks = bookmarks;
-    setBookmarks((prev) => prev.filter((b) => b._id !== id)); // optimistic update
-    if (selectedDetailsId === id) {
-      setSelectedDetailsId(null);
-    }
-
+  const handleConfirmDelete = async () => {
+    if (!deletingBookmark) return;
+    setIsDeleting(true);
     try {
-      await deleteBookmark(id);
-      fetchCounts(folderNames);
-      fetchTags();
-    } catch (err) {
-      setBookmarks(prevBookmarks); // rollback on failure
-      alert("Failed to delete bookmark. Please try again.");
+      await deleteBookmark(deletingBookmark._id);
+      setDeletingBookmark(null);
+      await loadDashboard();
+    } catch {
+      setError("Failed to delete bookmark.");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  const handleDeleteFolder = async (folderId) => {
-    const deletedFolder = folderRecords.find((f) => f._id === folderId);
-    await deleteFolder(folderId);
-
-    setFolderRecords((prev) => prev.filter((f) => f._id !== folderId));
-
-    if (deletedFolder && folder === deletedFolder.name) {
-      setFolder("All");
-    }
-
-    fetchBookmarks();
+  const handleSaveRecommendation = async (recId) => {
+    await saveRecommendationAsBookmark(recId);
+    await loadDashboard();
   };
 
-  const hasFilters = useMemo(
-    () => Boolean(search.trim() || folder !== "All" || tag !== "All"),
-    [search, folder, tag]
-  );
+  const handleDismissRecommendation = async (recId) => {
+    setRecommendations((prev) => prev.filter((r) => r._id !== recId));
+    setPendingRecTotal((n) => Math.max(0, n - 1));
+    await dismissRecommendation(recId).catch(() => {});
+  };
 
   return (
-    <div className="relative min-h-screen text-[#171717] dark:text-[#ededed]">
-      <Navbar onAddClick={handleOpenAdd} />
+    <div className="min-h-screen text-[#171717] dark:text-[#ededed]">
+      <Navbar
+        onAddClick={() => {
+          setEditingBookmark(null);
+          setIsModalOpen(true);
+        }}
+        pendingDiscoverCount={pendingRecTotal}
+      />
 
-      <main className="relative max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-        <div className="mb-8 flex items-end justify-between gap-4 animate-fade-in">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.04em]">
-              Your bookmarks
-            </h1>
-            <p className="text-sm text-[#666] dark:text-[#a1a1a1] mt-2">
-              {isSemanticActive
-                ? `${bookmarks.length} AI semantic match${bookmarks.length !== 1 ? "es" : ""}`
-                : `${pagination.total} saved link${pagination.total !== 1 ? "s" : ""}`}
-            </p>
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10 flex flex-col gap-10">
+        {/* Top Hero & Quick-Add Capture Bar */}
+        <section className="surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.04em]">
+                Workspace
+              </h1>
+              <p className="text-xs sm:text-sm text-[#666] dark:text-[#a1a1a1] mt-1">
+                Paste any URL to extract metadata, generate an AI summary, and discover related websites.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-[#666] dark:text-[#a1a1a1]">
+              <span className="chip">{totalBookmarks} saved</span>
+              <Link to="/discover" className="chip hover:border-[#0070f3] text-[#0070f3] dark:text-[#52a8ff]">
+                {pendingRecTotal} discovered
+              </Link>
+            </div>
           </div>
-        </div>
 
-        <FolderGrid
-          value={folder}
-          onChange={setFolder}
-          folders={folderNames}
-          counts={folderCounts}
-          total={allCount}
-          onManage={() => setIsManageFoldersOpen(true)}
-        />
+          <form onSubmit={handleQuickAdd} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              value={quickUrl}
+              onChange={(e) => setQuickUrl(e.target.value)}
+              placeholder="Paste a website URL (e.g. https://react.dev/learn)..."
+              aria-label="Quick add website URL"
+              className="field flex-1"
+              required
+            />
+            <input
+              type="text"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="Optional title"
+              aria-label="Optional title"
+              className="field sm:w-56"
+            />
+            <button type="submit" disabled={quickSaving || !quickUrl.trim()} className="btn-primary btn-md">
+              {quickSaving ? "Saving..." : "Save & Analyze"}
+            </button>
+          </form>
 
-        <div className="flex flex-col lg:flex-row gap-3 mb-6">
-          <SearchBar
-            value={search}
-            onChange={setSearch}
-            mode={searchMode}
-            onModeChange={setSearchMode}
-            onSubmit={fetchBookmarks}
-            loading={loading && isSemanticActive}
-          />
-          <div className="flex gap-2">
-            <TagFilter value={tag} onChange={setTag} tags={tags} />
-          </div>
-        </div>
+          {quickError && <p className="text-xs text-[#e5484d] mt-2">{quickError}</p>}
+        </section>
 
-        {searchMode === "semantic" && !search.trim() && (
-          <div className="mb-6 text-[13px] text-[#666] dark:text-[#a1a1a1] border border-[#ebebeb] dark:border-[#242424] bg-white dark:bg-[#0a0a0a] rounded-lg px-4 py-3">
-            AI semantic search is active. Describe what you&apos;re looking for and results are
-            ranked by meaning, even without exact keyword matches.
-          </div>
+        {error && <div className="notice">{error}</div>}
+
+        {/* Pinned Quick-Launch Strip */}
+        {pinnedBookmarks.length > 0 && (
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-[#666] dark:text-[#a1a1a1]">
+                Pinned Quick-Access
+              </h2>
+              <Link to="/bookmarks" className="text-xs text-[#0070f3] dark:text-[#52a8ff] hover:underline">
+                View all &rarr;
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {pinnedBookmarks.map((bm) => (
+                <a
+                  key={bm._id}
+                  href={bm.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => recordBookmarkAccess(bm._id).catch(() => {})}
+                  className="surface p-3.5 flex items-center gap-3 hover:border-[#c9c9c9] dark:hover:border-[#454545]"
+                >
+                  <img
+                    src={
+                      bm.extractedMetadata?.favicon ||
+                      `https://www.google.com/s2/favicons?domain=${getHostname(bm.url)}&sz=64`
+                    }
+                    alt=""
+                    className="w-7 h-7 p-1 rounded-md bg-white border border-black/10 dark:border-white/10 flex-shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{bm.title}</p>
+                    <p className="text-[11px] text-[#666] dark:text-[#a1a1a1] truncate">
+                      {bm.extractedMetadata?.domain || getHostname(bm.url)}
+                    </p>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
         )}
 
-        {(folder !== "All" || tag !== "All" || isSemanticActive) && (
-          <div className="flex flex-wrap items-center gap-2 mb-6">
-            {isSemanticActive && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium bg-[#8e4ec6]/10 text-[#8e4ec6] border border-[#8e4ec6]/30 px-2.5 py-1 rounded-full">
-                AI ranked by meaning
-              </span>
-            )}
-            {folder !== "All" && (
-              <button
-                onClick={() => setFolder("All")}
-                className="chip hover:border-[#8f8f8f] transition-colors"
-              >
-                {folder} &times;
-              </button>
-            )}
-            {tag !== "All" && (
-              <button
-                onClick={() => setTag("All")}
-                className="chip hover:border-[#8f8f8f] transition-colors"
-              >
-                #{tag} &times;
-              </button>
-            )}
+        {/* Recommended Websites Discovery Rail */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">
+                Recommended Websites For You
+              </h2>
+              <p className="text-xs text-[#666] dark:text-[#a1a1a1]">
+                Similar resources discovered from your saved bookmarks
+              </p>
+            </div>
+            <Link to="/discover" className="btn-secondary btn-sm">
+              Open Discover ({pendingRecTotal})
+            </Link>
           </div>
-        )}
 
-        {error && (
-          <div className="notice mb-6 flex flex-wrap items-center justify-between gap-2">
-            <span>{error}</span>
-            {searchMode === "semantic" && (
-              <button
-                type="button"
-                onClick={() => setSearchMode("keyword")}
-                className="text-xs font-semibold underline underline-offset-4 hover:no-underline"
-              >
-                Switch to keyword search
-              </button>
-            )}
-          </div>
-        )}
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-44 rounded-xl border border-[#ebebeb] dark:border-[#242424] bg-white dark:bg-[#0a0a0a] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : recommendations.length === 0 ? (
+            <div className="surface p-6 text-center">
+              <p className="text-sm text-[#666] dark:text-[#a1a1a1]">
+                Save a bookmark above or open any bookmark&apos;s{" "}
+                <span className="font-medium text-[#171717] dark:text-white">AI &amp; Similar</span>{" "}
+                panel to discover related websites.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {recommendations.map((rec) => (
+                <RecommendationCard
+                  key={rec._id}
+                  recommendation={rec}
+                  onSave={handleSaveRecommendation}
+                  onDismiss={handleDismissRecommendation}
+                  showSource
+                  compact
+                />
+              ))}
+            </div>
+          )}
+        </section>
 
-        {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-52 rounded-xl border border-[#ebebeb] dark:border-[#242424] bg-white dark:bg-[#0a0a0a] animate-pulse"
-              />
-            ))}
+        {/* Recently Saved Bookmarks */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">Recently Saved</h2>
+              <p className="text-xs text-[#666] dark:text-[#a1a1a1]">
+                Live AI extraction status, summaries, and one-click tag/folder triage
+              </p>
+            </div>
+            <Link to="/bookmarks" className="btn-secondary btn-sm">
+              All Bookmarks ({totalBookmarks})
+            </Link>
           </div>
-        ) : bookmarks.length === 0 ? (
-          <EmptyState hasFilters={hasFilters} searchMode={searchMode} onAddClick={handleOpenAdd} />
-        ) : (
-          <>
+
+          {loading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {bookmarks.map((bookmark, i) => (
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-52 rounded-xl border border-[#ebebeb] dark:border-[#242424] bg-white dark:bg-[#0a0a0a] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : recentBookmarks.length === 0 ? (
+            <div className="surface p-8 text-center">
+              <p className="text-sm text-[#666] dark:text-[#a1a1a1]">
+                No bookmarks yet. Paste your first URL in the bar above to get started!
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {recentBookmarks.map((bm, idx) => (
                 <BookmarkCard
-                  key={bookmark._id}
-                  bookmark={bookmark}
-                  index={i}
-                  onEdit={handleOpenEdit}
-                  onDelete={handleDelete}
-                  onViewDetails={(bm) => setSelectedDetailsId(bm._id)}
+                  key={bm._id}
+                  bookmark={bm}
+                  index={idx}
+                  onEdit={(item) => {
+                    setEditingBookmark(item);
+                    setIsModalOpen(true);
+                  }}
+                  onDelete={(item) => setDeletingBookmark(item)}
+                  onViewDetails={(item) => setSelectedDetailsId(item._id)}
+                  onTogglePin={handleTogglePin}
+                  onOpenBookmark={(id) => recordBookmarkAccess(id).catch(() => {})}
                   onRespondTag={handleRespondTag}
                   onRespondFolder={handleRespondFolder}
                 />
               ))}
             </div>
-            {!isSemanticActive && (
-              <Pagination
-                page={pagination.page}
-                pages={pagination.pages}
-                total={pagination.total}
-                onPageChange={setPage}
-              />
-            )}
-          </>
+          )}
+        </section>
+
+        {/* Folder Quick-Access Strip */}
+        {folderRecords.length > 0 && (
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-[#666] dark:text-[#a1a1a1]">
+                Folders
+              </h2>
+              <Link to="/folders" className="text-xs text-[#0070f3] dark:text-[#52a8ff] hover:underline">
+                Manage folders &rarr;
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {folderRecords.map((f) => (
+                <Link
+                  key={f._id}
+                  to={`/bookmarks?folder=${encodeURIComponent(f.name)}`}
+                  className="chip py-1.5 px-3 hover:border-[#8f8f8f] transition-colors"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: colorFor(f.name) }}
+                  />
+                  <span>{f.name}</span>
+                  <span className="opacity-60">({f.bookmarkCount ?? 0})</span>
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
       </main>
 
       <BookmarkModal
         isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        onSave={handleSave}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingBookmark(null);
+        }}
+        onSave={handleSaveModal}
         initialData={editingBookmark}
         folders={folderNames}
       />
@@ -432,13 +493,16 @@ export default function Dashboard() {
         onBookmarkUpdated={handleBookmarkUpdated}
         onRespondTag={handleRespondTag}
         onRespondFolder={handleRespondFolder}
+        onRecommendationSaved={loadDashboard}
       />
 
-      <ManageFoldersModal
-        isOpen={isManageFoldersOpen}
-        onClose={() => setIsManageFoldersOpen(false)}
-        folders={folderRecords}
-        onDelete={handleDeleteFolder}
+      <ConfirmDeleteModal
+        isOpen={Boolean(deletingBookmark)}
+        title="Delete bookmark?"
+        description={`Remove "${deletingBookmark?.title || ""}" permanently from your library?`}
+        busy={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeletingBookmark(null)}
       />
     </div>
   );
